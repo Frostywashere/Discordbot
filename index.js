@@ -7,6 +7,7 @@ const crypto = require("crypto");
 
 const {
   Client,
+  Events,
   GatewayIntentBits,
   Partials,
   EmbedBuilder,
@@ -74,7 +75,10 @@ const publicUrl = (
   process.env.PUBLIC_URL || ""
 )
   .replace(/^PUBLIC_URL=/i, "")
-  .replace(/\/+$/, "");
+  .trim()
+  .replace(/\/+$/, "")
+  // Discord rejects link buttons that do not start with https://
+  .replace(/^(?!https?:\/\/)(?=.)/i, "https://");
 
 // ==================================================
 // COMMANDS
@@ -87,7 +91,7 @@ const purgeCommand =
   ".purge";
 
 const alertCommand =
-  "$alert";
+  "/alert";
 
 // ==================================================
 // CUSTOM EMOJI
@@ -189,6 +193,10 @@ function hasVanityCustomStatus(presence) {
 
 const vanityUpdatesInProgress = new Set();
 
+// Last vanity state handled per member. Without this, the bot re-announces
+// the reward every time a member's presence changes.
+const vanityLastState = new Map();
+
 client.on("presenceUpdate", async (oldPresence, newPresence) => {
   if (!newPresence?.guild || !newPresence.userId) return;
   const key = `${newPresence.guild.id}:${newPresence.userId}`;
@@ -198,21 +206,30 @@ client.on("presenceUpdate", async (oldPresence, newPresence) => {
   // Only remove when Discord provides a current, observable presence.
   if (newPresence.status === "offline" || !Array.isArray(newPresence.activities)) return;
 
+  const qualifies = hasVanityCustomStatus(newPresence);
+  if (vanityLastState.get(key) === qualifies) return;
+
   vanityUpdatesInProgress.add(key);
   try {
     const guild = newPresence.guild;
-    const member = await guild.members.fetch(newPresence.userId).catch(() => null);
-    if (!member || member.user.bot) return;
+    const member = await guild.members
+      .fetch({ user: newPresence.userId, force: true }) // force = up-to-date roles
+      .catch(() => null);
+    if (!member) return;
+    if (member.user.bot) {
+      vanityLastState.set(key, qualifies);
+      return;
+    }
     const role = await guild.roles.fetch(vanityRewardRoleId).catch(() => null);
     if (!role) {
       console.warn(`Vanity reward role ${vanityRewardRoleId} not found in ${guild.name}`);
       return;
     }
 
-    const qualifies = hasVanityCustomStatus(newPresence);
     const hasRole = member.roles.cache.has(role.id);
     if (qualifies && !hasRole) {
       await member.roles.add(role, "Added theslumsrp to Discord custom status");
+      vanityLastState.set(key, true);
       const channel = await guild.channels.fetch(vanityAnnouncementChannelId).catch(() => null);
       if (channel?.isTextBased() && typeof channel.send === "function") {
         const announcement = new EmbedBuilder()
@@ -228,6 +245,7 @@ client.on("presenceUpdate", async (oldPresence, newPresence) => {
       console.log(`Granted vanity reward to ${member.user.tag}`);
     } else if (!qualifies && hasRole) {
       await member.roles.remove(role, "Removed theslumsrp from Discord custom status");
+      vanityLastState.set(key, false);
       const channel = await guild.channels.fetch(vanityAnnouncementChannelId).catch(() => null);
       if (channel?.isTextBased() && typeof channel.send === "function") {
         const announcement = new EmbedBuilder()
@@ -241,6 +259,8 @@ client.on("presenceUpdate", async (oldPresence, newPresence) => {
         console.warn(`Vanity announcement channel ${vanityAnnouncementChannelId} unavailable`);
       }
       console.log(`Removed vanity reward from ${member.user.tag}`);
+    } else {
+      vanityLastState.set(key, qualifies);
     }
   } catch (error) {
     console.error(`Vanity reward update failed for ${key}:`, error);
@@ -837,7 +857,7 @@ async function createTranscript(
 
   fs.writeFileSync(
     txtPath,
-    txtContent,
+    txtContent || "No messages found.",
     "utf8"
   );
 
@@ -1361,7 +1381,7 @@ async function sendTranscript(
             )
 
             .setEmoji(
-              "↗"
+              "↗️"
             )
         );
 
@@ -1434,16 +1454,28 @@ async function purgeChannel(
   let deletedCount =
     0;
 
+  let before;
+
   while (true) {
 
     const batch =
       await channel.messages.fetch({
         limit: 100,
+
+        // Move past handled messages so an undeletable one can't loop forever.
+        ...(before
+          ? {
+              before,
+            }
+          : {}),
       });
 
     if (!batch.size) {
       break;
     }
+
+    before =
+      batch.last().id;
 
     const recent =
       batch.filter(
@@ -1486,13 +1518,19 @@ async function purgeChannel(
       of old.values()
     ) {
 
-      await message
-        .delete()
-        .catch(
-          () => {}
-        );
+      const deleted =
+        await message
+          .delete()
+          .then(
+            () => true
+          )
+          .catch(
+            () => false
+          );
 
-      deletedCount++;
+      if (deleted) {
+        deletedCount++;
+      }
     }
 
     if (
@@ -1532,8 +1570,7 @@ function createTicketPanel() {
         "*If you are found spamming tickets/abusing our ticket system — You will be banned.*"
       )
 
-     .setImage(ticketPanelImage);
-      );
+      .setImage(ticketPanelImage);
 
   const menu =
     new StringSelectMenuBuilder()
@@ -1750,7 +1787,7 @@ server.listen(
 // ==================================================
 
 client.once(
-  "ready",
+  Events.ClientReady,
   async () => {
 
     console.log(
@@ -2352,7 +2389,6 @@ client.on(
             )
 
             .setImage(whitelistImage);
-            );
 
         try {
 
@@ -2390,6 +2426,21 @@ client.on(
         "Message handling error:",
         error
       );
+
+      // Tell the user when a command failed instead of staying silent.
+      if (
+        /^\$(close|transcript|delete|rename|ticketpanel)\b/i.test(
+          message.content.trim()
+        )
+      ) {
+        await message.channel
+          .send(
+            "❌ Something went wrong. Check the bot console for the error."
+          )
+          .catch(
+            () => {}
+          );
+      }
     }
   }
 );
@@ -2400,6 +2451,20 @@ client.on(
 
 // Timers are in memory; restarting the bot cancels active countdowns.
 const inactivityTimers = new Map();
+
+// Node timers overflow above this (about 24.8 days) and fire immediately.
+const maxTimerMs = 2147483647;
+
+// Users whose ticket is being created right now (blocks double tickets).
+const ticketsBeingCreated = new Set();
+
+client.on(Events.ChannelDelete, channel => {
+  const timerInfo = inactivityTimers.get(channel.id);
+  if (timerInfo) {
+    clearTimeout(timerInfo.timeout);
+    inactivityTimers.delete(channel.id);
+  }
+});
 
 // ==================================================
 // INTERACTIONS
@@ -2435,9 +2500,14 @@ client.on(
         const multiplier = unit === "hours" ? 3600000 : unit === "minutes" ? 60000 : 1000;
         const durationMs = duration * multiplier;
         const readableDuration = `${duration} ${unit.replace(/s$/, "")}${duration === 1 ? "" : "s"}`;
+        if (durationMs > maxTimerMs) {
+          await interaction.reply({ content: "❌ That is too long. The maximum is **596 hours** (about 24 days).", ephemeral: true });
+          return;
+        }
+        await interaction.deferReply({ ephemeral: true });
         const ownerMember = await interaction.guild.members.fetch(ticketOwnerId).catch(() => null);
         if (!ownerMember) {
-          await interaction.reply({ content: "❌ I couldn't find the ticket owner in this server.", ephemeral: true });
+          await interaction.editReply({ content: "❌ I couldn't find the ticket owner in this server." });
           return;
         }
         const ticketUrl = `https://discord.com/channels/${interaction.guildId}/${channel.id}`;
@@ -2453,7 +2523,7 @@ client.on(
         try {
           await ownerMember.send({ embeds: [warningEmbed], components: [new ActionRowBuilder().addComponents(viewButton)] });
         } catch (error) {
-          await interaction.reply({ content: "❌ I couldn't DM the ticket owner. Their DMs may be closed; no timer was started.", ephemeral: true });
+          await interaction.editReply({ content: "❌ I couldn't DM the ticket owner. Their DMs may be closed; no timer was started." });
           return;
         }
         const previousTimer = inactivityTimers.get(channel.id);
@@ -2472,7 +2542,7 @@ client.on(
           }
         }, durationMs);
         inactivityTimers.set(channel.id, { ownerId: ticketOwnerId, timeout });
-        await interaction.reply({ content: `✅ Inactivity warning sent to ${ownerMember}. The ticket will be saved and closed in ${readableDuration} unless they reply.`, ephemeral: true });
+        await interaction.editReply({ content: `✅ Inactivity warning sent to ${ownerMember}. The ticket will be saved and closed in ${readableDuration} unless they reply.` });
         return;
       }
 
@@ -3037,7 +3107,7 @@ client.on(
           // Don't remove staff role
           if (
             role.id ===
-            staffRoleId
+            (findStaffRole(interaction.guild)?.id || staffRoleId)
           ) {
 
             await interaction.reply({
@@ -3111,12 +3181,10 @@ client.on(
               channel.type ===
                 ChannelType.GuildText &&
 
-              typeof channel.topic ===
-                "string" &&
+              isTicketChannel(channel) &&
 
-              channel.topic.includes(
-                `ticket-owner:${interaction.user.id}`
-              )
+              getTicketInfo(channel).ownerId ===
+                interaction.user.id
           );
 
         if (
@@ -3133,6 +3201,35 @@ client.on(
 
           return;
         }
+
+        if (
+          ticketsBeingCreated.has(
+            interaction.user.id
+          )
+        ) {
+
+          await interaction.reply({
+            content:
+              "⏳ Your ticket is already being created.",
+
+            ephemeral:
+              true,
+          });
+
+          return;
+        }
+
+        ticketsBeingCreated.add(
+          interaction.user.id
+        );
+
+        try {
+
+        // Answer right away: Discord only allows 3 seconds.
+        await interaction.deferReply({
+          ephemeral:
+            true,
+        });
 
         // ==================================================
         // STAFF ROLE
@@ -3360,15 +3457,19 @@ client.on(
         // TICKET CREATED
         // ==================================================
 
-        await interaction.reply({
+        await interaction.editReply({
 
           content:
             `✅ Your ticket has been created: ${ticketChannel}`,
 
-          ephemeral:
-            true,
-
         });
+
+        } finally {
+
+          ticketsBeingCreated.delete(
+            interaction.user.id
+          );
+        }
 
         return;
       }
@@ -3478,6 +3579,17 @@ client.on(
           return;
         }
 
+        // Answer right away: Discord only allows 3 seconds, and a long
+        // transcript takes longer. This also stops double clicks.
+        await interaction.update({
+
+          content:
+            "⏳ Saving transcript...",
+
+          components: [],
+
+        });
+
         const transcriptData =
           await createTranscript(
             interaction.channel,
@@ -3492,10 +3604,12 @@ client.on(
         await sendTicketClosedDM(
           interaction.guild,
           transcriptData,
-          "Closed by staff using the ticket Close button"
+          isStaff(interaction.member)
+            ? "Closed by staff using the ticket Close button"
+            : "Closed by the user using the ticket Close button"
         );
 
-        await interaction.update({
+        await interaction.editReply({
 
           content:
             "🔒 Transcript saved. This ticket will close in 3 seconds.",
@@ -3552,9 +3666,26 @@ client.on(
       );
 
       if (
-        !interaction.replied &&
-        !interaction.deferred
+        interaction.replied ||
+        interaction.deferred
       ) {
+
+        await interaction
+          .followUp({
+
+            content:
+              "❌ Something went wrong. Check the bot console for the error.",
+
+            ephemeral:
+              true,
+
+          })
+
+          .catch(
+            () => {}
+          );
+
+      } else {
 
         await interaction
           .reply({
@@ -3579,6 +3710,36 @@ client.on(
 // LOGIN
 // ==================================================
 
+// Without these, one connection error can crash the whole bot.
+client.on(
+  Events.Error,
+  error =>
+    console.error(
+      "Discord client error:",
+      error
+    )
+);
+
+process.on(
+  "unhandledRejection",
+  error =>
+    console.error(
+      "Unhandled error:",
+      error
+    )
+);
+
 client.login(
   token
+).catch(
+  error => {
+
+    console.error(
+      "Login failed. Check DISCORD_TOKEN, and that Presence Intent and " +
+        "Message Content Intent are on in the Discord Developer Portal:",
+      error
+    );
+
+    process.exit(1);
+  }
 );
