@@ -154,6 +154,8 @@ const assetsFolder =
 const ticketPanelImage = "https://raw.githubusercontent.com/Frostywashere/Discordbot/main/assets/ticket-panel.png";
 // Background for the welcome image.
 const bannerImage = "https://raw.githubusercontent.com/Frostywashere/Discordbot/main/assets/banner.png";
+// Small logo in the top right of the WL message.
+const logoImage = "https://raw.githubusercontent.com/Frostywashere/Discordbot/main/assets/logo.png";
 // ==================================================
 // CHECK TOKEN
 // ==================================================
@@ -838,14 +840,13 @@ function getTicketInfo(channel) {
 // ==================================================
 
 // Edit this text to change the message that stays at the bottom of the WL channel.
-const stickyTitle = "**FREE WHITELIST** ☑️";
+const stickyTitle = "FREE WHITELIST ☑️";
 
 const stickyText = [
-  stickyTitle,
   "Whitelist is **FREE** right now and a **VOUCH** is **NOT** required. Just type \"WL\" in this chat and you're in!",
   "",
-  "** 🔖 Want to skip the wait?*",
-  "Don't want to wait on a vouch? You can buy the whitelist instantly at store.theslums.cc",
+  "**🔖 Want to skip the wait?**",
+  "Don't want to wait on a vouch? You can buy the whitelist instantly at https://store.theslums.cc",
   "",
   "**FEMALE VERIFICATION** 🩷",
   "For female roles and perks, please open a ticket and our team will be happy to assist you!",
@@ -853,6 +854,21 @@ const stickyText = [
   "**F8 Connect & Direct Link:**",
   "# COMING SOON",
 ].join("\n");
+
+const stickyEmbed = new EmbedBuilder()
+  .setColor(0xFF329B) // pink bar on the left
+  .setTitle(stickyTitle)
+  .setDescription(stickyText)
+  .setThumbnail(logoImage); // small logo, top right
+
+// Finds the bot's own WL message, including the older non-embed version.
+function isStickyMessage(message) {
+  return (
+    message.author.id === client.user.id &&
+    (message.embeds?.[0]?.title === stickyTitle ||
+      message.content.startsWith("**FREE WHITELIST**"))
+  );
+}
 
 // Short wait so several messages in a row only move the sticky once.
 const stickyDelayMs = 1500;
@@ -885,16 +901,13 @@ async function moveSticky() {
     let oldMessages = stickyMessage ? [stickyMessage] : [];
     if (!stickySearched) {
       const recent = await channel.messages.fetch({ limit: 100 });
-      oldMessages = [...recent.values()].filter(message =>
-        message.author.id === client.user.id &&
-        message.content.startsWith(stickyTitle)
-      );
+      oldMessages = [...recent.values()].filter(isStickyMessage);
       stickySearched = true;
     }
 
     // Post the new one first so the channel is never left without it.
     stickyMessage = await channel.send({
-      content: stickyText,
+      embeds: [stickyEmbed],
       allowedMentions: { parse: [] },
       flags: MessageFlags.SuppressNotifications,
     });
@@ -904,7 +917,7 @@ async function moveSticky() {
     }
   } catch (error) {
     console.error(
-      "WL sticky message failed. The bot needs View Channel, Send Messages and Read Message History in the WL channel:",
+      "WL sticky message failed. The bot needs View Channel, Send Messages, Embed Links and Read Message History in the WL channel:",
       error
     );
   } finally {
