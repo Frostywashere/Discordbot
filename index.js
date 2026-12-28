@@ -8,6 +8,7 @@ const crypto = require("crypto");
 const {
   Client,
   Events,
+  MessageFlags,
   GatewayIntentBits,
   Partials,
   EmbedBuilder,
@@ -673,6 +674,86 @@ function getTicketInfo(channel) {
         ? typeMatch[1]
         : "Unknown",
   };
+}
+
+// ==================================================
+// WL STICKY MESSAGE
+// ==================================================
+
+// Edit this text to change the message that stays at the bottom of the WL channel.
+const stickyTitle = "**FREE WHITELIST** ☑️";
+
+const stickyText = [
+  stickyTitle,
+  "Whitelist is **FREE** at this time, a **VOUCH** is **NOT** required. Just type \"WL\" in this chat.",
+  "",
+  "**FEMALE VERIFICATION** 🩷",
+  "For female roles and perks, please open a ticket and our team will assist you!",
+  "",
+  "**F8 Connect & Direct Link:**",
+  "# COMING SOON",
+].join("\n");
+
+// Short wait so several messages in a row only move the sticky once.
+const stickyDelayMs = 1500;
+
+let stickyTimer = null;
+let stickyRunning = false;
+let stickyQueued = false;
+let stickyMessage = null;
+let stickySearched = false;
+
+function scheduleSticky() {
+  if (stickyTimer) return;
+  stickyTimer = setTimeout(() => {
+    stickyTimer = null;
+    moveSticky();
+  }, stickyDelayMs);
+}
+
+async function moveSticky() {
+  if (stickyRunning) {
+    stickyQueued = true;
+    return;
+  }
+
+  stickyRunning = true;
+  try {
+    const channel = await client.channels.fetch(channelId);
+
+    // After a restart, find the sticky the bot posted last time.
+    let oldMessages = stickyMessage ? [stickyMessage] : [];
+    if (!stickySearched) {
+      const recent = await channel.messages.fetch({ limit: 100 });
+      oldMessages = [...recent.values()].filter(message =>
+        message.author.id === client.user.id &&
+        message.content.startsWith(stickyTitle)
+      );
+      stickySearched = true;
+    }
+
+    // Post the new one first so the channel is never left without it.
+    stickyMessage = await channel.send({
+      content: stickyText,
+      allowedMentions: { parse: [] },
+      flags: MessageFlags.SuppressNotifications,
+    });
+
+    for (const message of oldMessages) {
+      await message.delete().catch(() => {});
+    }
+  } catch (error) {
+    console.error(
+      "WL sticky message failed. The bot needs View Channel, Send Messages and Read Message History in the WL channel:",
+      error
+    );
+  } finally {
+    stickyRunning = false;
+    if (stickyQueued) {
+      stickyQueued = false;
+      scheduleSticky();
+    }
+  }
 }
 
 // ==================================================
@@ -1541,6 +1622,11 @@ async function purgeChannel(
     }
   }
 
+  // A purge also removes the WL sticky, so put it back.
+  if (channel.id === channelId) {
+    scheduleSticky();
+  }
+
   return deletedCount;
 }
 
@@ -1830,6 +1916,9 @@ client.once(
       `Transcript channel: ${transcriptChannelId}`
     );
 
+    // Post the WL info message on startup.
+    scheduleSticky();
+
     // ==================================================
     // REGISTER SLASH COMMANDS
     // ==================================================
@@ -1886,6 +1975,11 @@ client.on(
       !message.guild
     ) {
       return;
+    }
+
+    // Keep the info message at the bottom of the WL channel.
+    if (message.channelId === channelId) {
+      scheduleSticky();
     }
 
     // A ticket owner's reply cancels the active inactivity countdown.
@@ -2332,6 +2426,17 @@ client.on(
         role,
         "Member said WL in the allowlist channel."
       );
+
+      // Checkmark = the role was given.
+      await message
+        .react("✅")
+        .catch(
+          error =>
+            console.error(
+              "Could not react to WL message. The bot needs Add Reactions and Read Message History:",
+              error
+            )
+        );
 
       // ----------------------------------------------
       // FIND NON WHITELISTED
