@@ -844,10 +844,8 @@ const stickyText = [
   stickyTitle,
   "Whitelist is **FREE** right now and a **VOUCH** is **NOT** required. Just type \"WL\" in this chat and you're in!",
   "",
-  "**⏳ FREE WHITELIST IS ONLY FOR A LIMITED AMOUNT OF TIME**",
-  "Don't wait on this one! Once free whitelist ends, it's gone, so lock in your spot while you still can. " +
-    "Tell your friends, bring your whole crew, and get everybody whitelisted now so you're all ready to step into the city together. " +
-    "Thank you for being here early and supporting **The Slums**. We can't wait to see the stories you create! 💗",
+  "** 🔖 Want to skip the wait?*",
+  "Don't want to wait on a vouch? You can buy the whitelist instantly at store.theslums.cc",
   "",
   "**FEMALE VERIFICATION** 🩷",
   "For female roles and perks, please open a ticket and our team will be happy to assist you!",
