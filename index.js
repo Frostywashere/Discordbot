@@ -225,9 +225,9 @@ const client =
 // VANITY CUSTOM STATUS REWARDS
 // ==================================================
 
-const vanityText = "theslumsrp";
+const vanityText = ".gg/theslumsrp";
 const vanityRewardRoleId = "1559019938860245113";
-const vanityAnnouncementChannelId = "1564019100529983690";
+const vanityAnnouncementChannelId = "1586554204099580046";
 
 // Only Discord custom statuses are exposed through the Presence API.
 // Discord profile About Me/bio is not available through this API.
@@ -237,6 +237,20 @@ function hasVanityCustomStatus(presence) {
     typeof activity.state === "string" &&
     activity.state.toLowerCase().includes(vanityText)
   ));
+}
+
+// The card posted when someone gains or loses the vanity role.
+function createVanityEmbed(member, title, description) {
+  return new EmbedBuilder()
+    .setColor(0xFF0A8A)
+    .setAuthor({
+      name: member.user.username,
+      iconURL: member.user.displayAvatarURL({ extension: "png", size: 64 }),
+    })
+    .setTitle(title)
+    .setDescription(description)
+    .setFooter({ text: `ID: ${member.id}` })
+    .setTimestamp();
 }
 
 const vanityUpdatesInProgress = new Set();
@@ -276,15 +290,15 @@ client.on("presenceUpdate", async (oldPresence, newPresence) => {
 
     const hasRole = member.roles.cache.has(role.id);
     if (qualifies && !hasRole) {
-      await member.roles.add(role, "Added theslumsrp to Discord custom status");
+      await member.roles.add(role, `Added ${vanityText} to Discord custom status`);
       vanityLastState.set(key, true);
       const channel = await guild.channels.fetch(vanityAnnouncementChannelId).catch(() => null);
       if (channel?.isTextBased() && typeof channel.send === "function") {
-        const announcement = new EmbedBuilder()
-          .setColor(0xFF329B)
-          .setTitle("💗 The Slums | Vanity Reward")
-          .setDescription(`${member} added **${vanityText}** to their custom status!\n\nThank you for supporting **The Slums**!\nReward: ${role}`)
-          .setTimestamp();
+        const announcement = createVanityEmbed(
+          member,
+          "Vanity Role Added",
+          `${member} added the vanity (${vanityText}) to their status, so their role has been added.`
+        );
         await channel.send({ embeds: [announcement], allowedMentions: { parse: [] } })
           .catch(error => console.error("Vanity announcement failed:", error));
       } else {
@@ -292,15 +306,15 @@ client.on("presenceUpdate", async (oldPresence, newPresence) => {
       }
       console.log(`Granted vanity reward to ${member.user.tag}`);
     } else if (!qualifies && hasRole) {
-      await member.roles.remove(role, "Removed theslumsrp from Discord custom status");
+      await member.roles.remove(role, `Removed ${vanityText} from Discord custom status`);
       vanityLastState.set(key, false);
       const channel = await guild.channels.fetch(vanityAnnouncementChannelId).catch(() => null);
       if (channel?.isTextBased() && typeof channel.send === "function") {
-        const announcement = new EmbedBuilder()
-          .setColor(0xFF329B)
-          .setTitle("💗 The Slums | Vanity Removed")
-          .setDescription(`${member} removed **${vanityText}** from their custom status.\n\nThe ${role} reward role has been removed.`)
-          .setTimestamp();
+        const announcement = createVanityEmbed(
+          member,
+          "Vanity Role Removed",
+          `${member} removed the vanity from their status, so their role has been removed.`
+        );
         await channel.send({ embeds: [announcement], allowedMentions: { parse: [] } })
           .catch(error => console.error("Vanity removal announcement failed:", error));
       } else {
