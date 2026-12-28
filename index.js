@@ -116,8 +116,8 @@ const assetsFolder =
   );
 
 // Discord-hosted animated banner for both ticket panel and whitelist DM.
-const animatedBannerUrl = "https://images-ext-1.discordapp.net/external/VqzrQMhCra9cWuIATI8u-vPjrZ5bBY30PspL7na895M/%3Fsize%3D1024%26animated%3Dtrue/https/cdn.discordapp.com/banners/1107439450344132610/a_c589abb9e51099932beb65cf815755d5.webp?animated=true";
-
+const ticketPanelImage = "https://raw.githubusercontent.com/Frostywashere/Discordbot/main/assets/ticket-panel.png";
+const whitelistImage = "https://raw.githubusercontent.com/Frostywashere/Discordbot/main/assets/banner.png";
 // ==================================================
 // CHECK TOKEN
 // ==================================================
@@ -1532,8 +1532,7 @@ function createTicketPanel() {
         "*If you are found spamming tickets/abusing our ticket system — You will be banned.*"
       )
 
-      .setImage(
-        animatedBannerUrl
+     .setImage(ticketPanelImage);
       );
 
   const menu =
@@ -2352,8 +2351,7 @@ client.on(
               "If you are found cheating or abusing anything **YOU WILL BE BANNED**"
             )
 
-            .setImage(
-              animatedBannerUrl
+            .setImage(whitelistImage);
             );
 
         try {
