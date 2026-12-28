@@ -31,6 +31,14 @@ const {
   GatewayIntentBits,
   Partials,
   EmbedBuilder,
+  ContainerBuilder,
+  SectionBuilder,
+  TextDisplayBuilder,
+  SeparatorBuilder,
+  ThumbnailBuilder,
+  MediaGalleryBuilder,
+  MediaGalleryItemBuilder,
+  ComponentType,
   AttachmentBuilder,
   ActionRowBuilder,
   StringSelectMenuBuilder,
@@ -67,6 +75,9 @@ const removeRoleName =
 const nonWhitelistedRoleId =
   process.env.NON_WHITELISTED_ROLE_ID || "1559370235608305734";
 
+// Discord accounts newer than this many days can't get whitelisted.
+const minAccountAgeDays = 30;
+
 // ==================================================
 // WELCOME SETTINGS
 // ==================================================
@@ -77,7 +88,11 @@ const welcomeChannelId =
   process.env.WELCOME_CHANNEL_ID || "1586525993823371314";
 
 const welcomeStoreText =
-  "**COMING SOON**";
+  "https://store.theslumsrp.cc";
+
+// Name of the checkmark emoji in your Discord server.
+const welcomeCheckEmojiName =
+  "verify3";
 
 // ==================================================
 // STAFF SETTINGS
@@ -154,7 +169,7 @@ const assetsFolder =
 const ticketPanelImage = "https://raw.githubusercontent.com/Frostywashere/Discordbot/main/assets/ticket-panel.png";
 // Background for the welcome image.
 const bannerImage = "https://raw.githubusercontent.com/Frostywashere/Discordbot/main/assets/banner.png";
-// Small logo in the top right of the WL message.
+// Logo in the top right of the WL message.
 const logoImage = "https://raw.githubusercontent.com/Frostywashere/Discordbot/main/assets/logo.png";
 // ==================================================
 // CHECK TOKEN
@@ -414,10 +429,21 @@ client.on(Events.GuildMemberAdd, async member => {
       }
     }
 
+    // Use the server's own emojis. If one is missing, use a normal emoji
+    // so the message never shows broken text.
+    const emojis = member.guild.emojis.cache;
+    const logoEmoji =
+      emojis.get(ticketEmojiId) ||
+      emojis.find(emoji => emoji.name === ticketEmojiName) ||
+      "💗";
+    const checkEmoji =
+      emojis.find(emoji => emoji.name === welcomeCheckEmojiName) ||
+      "✅";
+
     await channel.send({
       content:
-        `🎀 Hey ${member}, **Welcome to The Slums** 💫!\n` +
-        `🌟 Visit Our Store @ ${welcomeStoreText}`,
+        `${logoEmoji} Hey ${member}, welcome to **The Slums**!\n` +
+        `${checkEmoji} Purchase whitelist @ ${welcomeStoreText}`,
       files: [new AttachmentBuilder(image, { name: "welcome.png" })],
       allowedMentions: { users: [member.id] },
     });
@@ -839,33 +865,82 @@ function getTicketInfo(channel) {
 // WL STICKY MESSAGE
 // ==================================================
 
+// Channels linked in the message.
+const ticketsChannelId = "1559414859777581136";
+const reactionRolesChannelId = "1586533737586491463";
+
+// Color of the bar on the left (dark pink).
+const stickyColor = 0x7A1547;
+
 // Edit this text to change the message that stays at the bottom of the WL channel.
-const stickyTitle = "FREE WHITELIST ☑️";
+const stickyTitle = "## 🌸 The Slums Whitelist";
 
-const stickyText = [
-  "Whitelist is **FREE** right now and a **VOUCH** is **NOT** required. Just type \"WL\" in this chat and you're in!",
-  "",
-  "**🔖 Want to skip the wait?**",
-  "Don't want to wait on a vouch? You can buy the whitelist instantly at https://store.theslums.cc",
-  "",
-  "**FEMALE VERIFICATION** 🩷",
-  "For female roles and perks, please open a ticket and our team will be happy to assist you!",
-  "",
-  "**F8 Connect & Direct Link:**",
-  "# COMING SOON",
-].join("\n");
+const stickySections = [
+  [
+    "### 🔑 Get your role",
+    "> Type `WL` in this channel.",
+    "> You'll get the **Allowlisted** role right away.",
+  ],
+  [
+    "### 📌 Good to know",
+    `> • Your Discord account must be at least ${minAccountAgeDays} days old and have a profile picture`,
+    "> • You only need to do this once",
+    "> • Please be patient and don't spam or ping staff",
+    "> • Already whitelisted? The bot will tell you",
+  ],
+  [
+    "### 🔗 Quick links",
+    `> 🎀 <#${ticketsChannelId}> Request **Female Verification**`,
+    `> 🎭 <#${reactionRolesChannelId}> Pick up your **Reaction Roles**`,
+  ],
+];
 
-const stickyEmbed = new EmbedBuilder()
-  .setColor(0xFF329B) // pink bar on the left
-  .setTitle(stickyTitle)
-  .setDescription(stickyText)
-  .setThumbnail(logoImage); // small logo, top right
+// Uses logo.png for the top right, or the banner until logo.png is uploaded.
+let stickyLogo = null;
 
-// Finds the bot's own WL message, including the older non-embed version.
+async function findStickyLogo() {
+  if (stickyLogo) return stickyLogo;
+  try {
+    const response = await fetch(logoImage, {
+      method: "HEAD",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.ok) {
+      stickyLogo = logoImage;
+      return stickyLogo;
+    }
+  } catch {
+    // Use the banner this time and check again on the next message.
+  }
+  return bannerImage;
+}
+
+function createStickyContainer(logo) {
+  const container = new ContainerBuilder()
+    .setAccentColor(stickyColor)
+    .addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(stickyTitle))
+        .setThumbnailAccessory(new ThumbnailBuilder().setURL(logo))
+    );
+
+  for (const lines of stickySections) {
+    container
+      .addSeparatorComponents(new SeparatorBuilder())
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent(lines.join("\n")));
+  }
+
+  return container.addMediaGalleryComponents(
+    new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(bannerImage))
+  );
+}
+
+// Finds the bot's own WL message, including the older versions of it.
 function isStickyMessage(message) {
   return (
     message.author.id === client.user.id &&
-    (message.embeds?.[0]?.title === stickyTitle ||
+    (message.components?.some(component => component.type === ComponentType.Container) ||
+      message.embeds?.[0]?.title === "FREE WHITELIST ☑️" ||
       message.content.startsWith("**FREE WHITELIST**"))
   );
 }
@@ -907,9 +982,9 @@ async function moveSticky() {
 
     // Post the new one first so the channel is never left without it.
     stickyMessage = await channel.send({
-      embeds: [stickyEmbed],
+      components: [createStickyContainer(await findStickyLogo())],
       allowedMentions: { parse: [] },
-      flags: MessageFlags.SuppressNotifications,
+      flags: [MessageFlags.IsComponentsV2, MessageFlags.SuppressNotifications],
     });
 
     for (const message of oldMessages) {
@@ -917,7 +992,7 @@ async function moveSticky() {
     }
   } catch (error) {
     console.error(
-      "WL sticky message failed. The bot needs View Channel, Send Messages, Embed Links and Read Message History in the WL channel:",
+      "WL sticky message failed. The bot needs View Channel, Send Messages and Read Message History in the WL channel:",
       error
     );
   } finally {
@@ -2595,10 +2670,53 @@ client.on(
       // GIVE ALLOWLISTED
       // ----------------------------------------------
 
-      await message.member.roles.add(
-        role,
-        "Member said WL in the allowlist channel."
-      );
+      if (message.member.roles.cache.has(role.id)) {
+        // Tell them, then clean up so the channel stays tidy.
+        const notice = await message
+          .reply("✅ You're already whitelisted!")
+          .catch(() => null);
+        if (notice) {
+          setTimeout(() => notice.delete().catch(() => {}), 8000);
+        }
+      } else {
+        // Block accounts that are too new or have no profile picture.
+        const problems = [];
+
+        const allowedAt =
+          message.author.createdTimestamp + minAccountAgeDays * 24 * 60 * 60 * 1000;
+        if (Date.now() < allowedAt) {
+          problems.push(
+            `Your Discord account must be at least **${minAccountAgeDays} days old**. ` +
+            `You can try again on <t:${Math.ceil(allowedAt / 1000)}:f>.`
+          );
+        }
+
+        // No avatar means they still have Discord's default picture.
+        if (!message.author.avatar && !message.member.avatar) {
+          problems.push(
+            "You need a **profile picture**. Add one to your Discord account, then type `WL` again."
+          );
+        }
+
+        if (problems.length) {
+          await message.react("❌").catch(() => {});
+          const notice = await message
+            .reply(
+              "❌ You can't get whitelisted yet:\n" +
+              problems.map(problem => `• ${problem}`).join("\n")
+            )
+            .catch(() => null);
+          if (notice) {
+            setTimeout(() => notice.delete().catch(() => {}), 20000);
+          }
+          return;
+        }
+
+        await message.member.roles.add(
+          role,
+          "Member said WL in the allowlist channel."
+        );
+      }
 
       // Checkmark = the role was given.
       await message
