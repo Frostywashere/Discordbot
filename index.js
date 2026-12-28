@@ -871,7 +871,11 @@ const reactionRolesChannelId = "1586533737586491463";
 const stickyColor = 0x7A1547;
 
 // Edit this text to change the message that stays at the bottom of the WL channel.
-const stickyTitle = "## 🌸 The Slums Whitelist";
+const stickyTitle = [
+  "## 🌴 The Slums Whitelist",
+  "**Free whitelist will not always be an option**, so get yours while you still can!",
+  "Tell your friends, bring your whole crew, and get everybody whitelisted before it ends. We can't wait to see you in the city! 💗",
+].join("\n");
 
 const stickySections = [
   [
@@ -888,8 +892,8 @@ const stickySections = [
   ],
   [
     "### 🔗 Quick links",
-    `> 🎀 <#${ticketsChannelId}> Request **Female Verification**`,
-    `> 🎭 <#${reactionRolesChannelId}> Pick up your **Reaction Roles**`,
+    `> <#${ticketsChannelId}> Request **Female Verification**`,
+    `> <#${reactionRolesChannelId}> Pick up your **Reaction Roles**`,
   ],
 ];
 
